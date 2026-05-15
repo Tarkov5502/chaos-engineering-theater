@@ -1,0 +1,110 @@
+# Local end-to-end stack.
+#
+# Usage (from the repo root):
+#   docker compose -f infra/docker/docker-compose.yml up --build
+#
+# Then open http://localhost:8080/ to see the chaos-theater frontend, which
+# talks to the gateway on http://localhost:8000.
+#
+# The compose stack runs entirely in-memory mode for stores that aren't
+# pre-provisioned (notification-service's Service Bus stub is in-memory; the
+# user-service keyring is in-memory). Postgres and Redis are real.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: dev
+      POSTGRES_USER: platform
+      POSTGRES_DB: platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform"]
+      interval: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+    ports:
+      - "6379:6379"
+
+  user-service:
+    build:
+      context: ../..
+      dockerfile: services/user-service/Dockerfile
+    environment:
+      USR_POSTGRES_DSN: ""  # in-memory repo for now; production sets a real DSN
+      USR_ACCESS_TOKEN_TTL_SEC: "900"
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  task-service:
+    build:
+      context: ../..
+      dockerfile: services/task-service/Dockerfile
+    environment:
+      TSK_PAYMENT_PROVIDER_URL: "https://payments.example.invalid/charge"
+    ports:
+      - "8002:8002"
+
+  notification-service:
+    build:
+      context: ../..
+      dockerfile: services/notification-service/Dockerfile
+    environment:
+      NTF_SERVICEBUS_CONNECTION: ""  # in-memory bus
+    ports:
+      - "8003:8003"
+
+  chaos-controller:
+    # The chaos-controller Dockerfile expects its build context to be the
+    # chaos-controller directory (it COPYs app/ + requirements.txt directly).
+    # Honouring that keeps the clean code untouched.
+    build:
+      context: ../../services/chaos-controller
+      dockerfile: Dockerfile
+    environment:
+      CHAOS_MODE: "mock"
+    ports:
+      - "8004:8004"
+
+  api-gateway:
+    build:
+      context: ../..
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      GW_JWKS_URL: "http://user-service:8001/.well-known/jwks.json"
+      GW_REDIS_URL: "redis://redis:6379/0"
+      GW_RATE_LIMIT_PER_MINUTE: "600"
+    ports:
+      - "8000:8000"
+    depends_on:
+      user-service:
+        condition: service_started
+      task-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      chaos-controller:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  frontend:
+    image: nginx:1.27-alpine
+    volumes:
+      - ../../frontend:/usr/share/nginx/html:ro
+      - ./nginx-frontend.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - api-gateway

@@ -74,13 +74,13 @@ class Settings(BaseSettings):
             UpstreamConfig(name="task-service", prefix="/projects", target="http://task-service:8002"),
             UpstreamConfig(name="notification-service", prefix="/notifications",
                            target="http://notification-service:8003"),
-            UpstreamConfig(name="chaos-controller", prefix="/chaos", target="http://chaos-controller:8090",
+            UpstreamConfig(name="chaos-controller", prefix="/chaos", target="http://chaos-controller:8004",
                            requires_auth=False),
-            UpstreamConfig(name="chaos-controller", prefix="/snapshot", target="http://chaos-controller:8090",
+            UpstreamConfig(name="chaos-controller", prefix="/snapshot", target="http://chaos-controller:8004",
                            requires_auth=False),
-            UpstreamConfig(name="chaos-controller", prefix="/stream", target="http://chaos-controller:8090",
+            UpstreamConfig(name="chaos-controller", prefix="/stream", target="http://chaos-controller:8004",
                            requires_auth=False, timeout_sec=300.0),
-            UpstreamConfig(name="chaos-controller", prefix="/explainers", target="http://chaos-controller:8090",
+            UpstreamConfig(name="chaos-controller", prefix="/explainers", target="http://chaos-controller:8004",
                            requires_auth=False),
         ]
     )
