@@ -1,0 +1,35 @@
+name: codeql
+
+# GitHub's first-party SAST. Runs weekly + on every PR touching code.
+# Configured to scan Python only since that's the only first-class
+# code language in the repo.
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.py"]
+  pull_request:
+    branches: [main]
+    paths: ["**/*.py"]
+  schedule:
+    - cron: "0 4 * * 1"   # Mondays 04:00 UTC
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: python
+          queries: security-and-quality
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:python"

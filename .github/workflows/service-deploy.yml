@@ -1,0 +1,102 @@
+name: service-deploy
+
+# Deploy a service's Helm release after image-build has finished.
+# Triggered automatically when image-build completes on main; can also be
+# fired manually for a single service.
+
+on:
+  workflow_run:
+    workflows: ["image-build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Cluster to deploy into"
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+      service:
+        description: "Service to deploy (or 'all')"
+        required: true
+        default: all
+        type: choice
+        options: [all, api-gateway, user-service, task-service, notification-service, chaos-controller]
+      tag:
+        description: "Image tag (defaults to current main SHA)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - user-service
+          - task-service
+          - notification-service
+          - chaos-controller
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.15.4"
+
+      - name: Skip if not selected
+        if: ${{ github.event.inputs.service != '' && github.event.inputs.service != 'all' && github.event.inputs.service != matrix.service }}
+        run: echo "skipping ${{ matrix.service }} — only ${{ github.event.inputs.service }} requested" && exit 0
+
+      - name: AKS get-credentials
+        run: |
+          ENV=${{ github.event.inputs.environment || 'dev' }}
+          az aks get-credentials \
+            --resource-group rg-platform-${ENV}-eus \
+            --name aks-platform-${ENV} \
+            --overwrite-existing
+
+      - name: Cosign verify
+        uses: sigstore/cosign-installer@v3
+      - name: Verify image signature
+        env:
+          DIGEST_TAG: ${{ inputs.tag || github.sha }}
+        run: |
+          # Refuse to deploy an image whose signature doesn't trace back to
+          # this very repo's image-build workflow. Defence in depth: an
+          # attacker who can push to the registry still can't slip an
+          # unsigned image past this gate.
+          cosign verify \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "acrplatformproduseus.azurecr.io/${{ matrix.service }}:${DIGEST_TAG}"
+
+      - name: Helm upgrade
+        env:
+          TAG: ${{ inputs.tag || github.sha }}
+        run: |
+          helm dependency update infra/helm/${{ matrix.service }}
+          helm upgrade --install ${{ matrix.service }} infra/helm/${{ matrix.service }} \
+            --namespace platform \
+            --create-namespace \
+            --wait \
+            --atomic \
+            --timeout 5m \
+            --set image.tag=${TAG} \
+            -f infra/helm/${{ matrix.service }}/values.yaml

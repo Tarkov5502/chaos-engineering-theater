@@ -1,0 +1,152 @@
+name: ci
+
+# Build + test on every push and pull request.
+#
+# What this runs:
+#   - ruff lint (Python format / style)
+#   - pytest across every package (platform_common + each service)
+#   - hadolint on every Dockerfile
+#   - helm lint on each chart
+#   - terraform fmt + validate on every module + env
+#   - kubeconform on every K8s manifest
+#   - trivy fs scan for vulnerable Python deps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancel superseded runs on the same branch.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  python:
+    name: python — lint + test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: install ruff + project deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+          pip install -e ./platform_common[dev]
+          pip install -e ./services/user-service[dev] email-validator
+          pip install -e ./services/api-gateway[dev]
+          pip install -e ./services/task-service[dev]
+          pip install -e ./services/notification-service[dev]
+
+      - name: ruff lint
+        run: ruff check platform_common services
+
+      - name: ruff format check
+        run: ruff format --check platform_common services
+
+      - name: pytest — platform_common
+        run: pytest -q
+        working-directory: platform_common
+
+      - name: pytest — user-service
+        run: pytest -q
+        working-directory: services/user-service
+
+      - name: pytest — api-gateway
+        run: pytest -q
+        working-directory: services/api-gateway
+
+      - name: pytest — task-service
+        run: pytest -q
+        working-directory: services/task-service
+
+      - name: pytest — notification-service
+        run: pytest -q
+        working-directory: services/notification-service
+
+  hadolint:
+    name: hadolint — Dockerfiles
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          recursive: true
+          ignore: DL3008,DL3013
+
+  helm:
+    name: helm — lint + template
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.15.4"
+      - name: helm dependency update + lint
+        run: |
+          for chart in infra/helm/api-gateway infra/helm/user-service infra/helm/task-service infra/helm/notification-service infra/helm/chaos-controller; do
+            echo "=== $chart ==="
+            helm dependency update "$chart"
+            helm lint "$chart"
+            helm template "$chart" > /tmp/manifest.yaml
+          done
+
+  terraform:
+    name: terraform — fmt + validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.5"
+          terraform_wrapper: false
+      - name: terraform fmt check
+        run: terraform fmt -check -recursive infra/terraform
+      - name: terraform validate every module
+        run: |
+          set -e
+          for d in infra/terraform/modules/* infra/terraform/bootstrap infra/terraform/environments/*; do
+            echo "=== $d ==="
+            (cd "$d" && terraform init -backend=false -input=false && terraform validate -no-color)
+          done
+
+  kubeconform:
+    name: kubeconform — K8s manifests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+      - name: kubeconform
+        run: |
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            infra/kubernetes/
+
+  trivy:
+    name: trivy — filesystem
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: trivy fs
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true

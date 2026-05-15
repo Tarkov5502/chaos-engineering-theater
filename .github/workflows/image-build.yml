@@ -1,0 +1,110 @@
+name: image-build
+
+# Build the five service images, push to ACR, sign with Cosign keyless,
+# and emit an attestation that captures the build context.
+#
+# Runs only on pushes to main (after CI passes) and on tagged releases.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platform_common/**"
+      - "services/**"
+      - ".github/workflows/image-build.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (defaults to SHA)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write   # OIDC for ACR login + Cosign keyless
+
+env:
+  ACR_NAME: acrplatformproduseus
+  REGISTRY: acrplatformproduseus.azurecr.io
+
+jobs:
+  build:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - user-service
+          - task-service
+          - notification-service
+          - chaos-controller
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: ACR login
+        run: az acr login --name "${{ env.ACR_NAME }}"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The chaos-controller's Dockerfile uses its own dir as context (it
+      # was authored before the monorepo layout); everything else builds
+      # against the repo root.
+      - name: Build + push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service == 'chaos-controller' && format('services/{0}', matrix.service) || '.' }}
+          file: services/${{ matrix.service }}/Dockerfile
+          push: true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.service }}:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.service }}:buildcache,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ matrix.service }}:${{ steps.tag.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ matrix.service }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ github.event.repository.updated_at }}
+
+      - uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: "v2.4.1"
+
+      - name: Sign image with keyless Cosign (Fulcio + Rekor)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          # Keyless: Cosign asks Fulcio for an OIDC-derived short-lived cert,
+          # logs the signature to Rekor, and writes nothing to disk. Verifying
+          # later just needs the public certificate identity (the GitHub
+          # repository) and the signing workflow ref.
+          cosign sign --yes \
+            "${{ env.REGISTRY }}/${{ matrix.service }}@${DIGEST}"
+
+      - name: Trivy scan the image
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ matrix.service }}:${{ steps.tag.outputs.tag }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
