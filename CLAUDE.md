@@ -26,7 +26,7 @@ Read this before doing anything. Read `REBUILD_NOTES.md` next.
 ## How this repo is laid out
 
 ```
-microservices-platform/
+chaos-engineering-theater/
 ├── REBUILD_NOTES.md            # IP audit trail. Read me.
 ├── CLAUDE.md                   # This file.
 ├── README.md                   # Public-facing project description.

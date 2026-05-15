@@ -24,7 +24,7 @@ az ad app federated-credential create \
   --parameters '{
     "name": "github-main",
     "issuer": "https://token.actions.githubusercontent.com",
-    "subject": "repo:Tarkov5502/microservices-platform:ref:refs/heads/main",
+    "subject": "repo:Tarkov5502/chaos-engineering-theater:ref:refs/heads/main",
     "audiences": ["api://AzureADTokenExchange"]
   }'
 

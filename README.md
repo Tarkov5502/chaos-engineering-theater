@@ -76,7 +76,7 @@ and [docs/architecture/security.md](docs/architecture/security.md).
 ## Repository layout
 
 ```
-microservices-platform/
+chaos-engineering-theater/
 ├── platform_common/             # Shared library (installable Python package)
 │   ├── auth/                    # JWT keyring, mesh signing
 │   ├── db/                      # Migration runner
