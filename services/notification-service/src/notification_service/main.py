@@ -11,18 +11,22 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 
 from platform_common.auth.mesh import MeshIdentity, MeshSignatureInvalid, verify
+from platform_common.http.request_log import RequestLogMiddleware
 from platform_common.http.security import SecurityConfig, SecurityHeadersMiddleware
 from platform_common.observability.correlation import CorrelationIdMiddleware
+from platform_common.observability.logging import configure as configure_logging
 from platform_common.observability.telemetry import mount as mount_metrics
+from platform_common.observability.traceparent import TraceparentMiddleware
 from platform_common.problem import from_request
+from platform_common.settings_strict import enforce_production_invariants
 from pydantic import BaseModel, Field
 
 from .broadcaster import Broadcaster
 from .consumer import Consumer, LocalBus
 from .settings import Settings
 
+configure_logging(service="notification-service")
 logger = logging.getLogger("notification_service")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 class NotificationIn(BaseModel):
@@ -53,6 +57,7 @@ def _mesh_secrets(settings: Settings) -> list[bytes]:
 def _build_state(settings: Settings) -> AppState:
     """Sync constructor — does NOT start the consumer pump task. The
     lifespan owns starting it so the task runs on the right event loop."""
+    enforce_production_invariants(settings)
     return AppState(
         settings=settings,
         broadcaster=Broadcaster(),
@@ -88,8 +93,10 @@ def build_app(*, state: AppState | None = None) -> FastAPI:
                 await injected.consumer.stop()
 
     app = FastAPI(title="notification-service", version="0.1.0", lifespan=the_lifespan)
-    app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(RequestLogMiddleware, service="notification-service")
     app.add_middleware(SecurityHeadersMiddleware, config=SecurityConfig())
+    app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(TraceparentMiddleware)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

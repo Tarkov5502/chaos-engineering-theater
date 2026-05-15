@@ -28,6 +28,12 @@ from platform_common.auth.mesh import MeshIdentity, sign
 from platform_common.http.breaker import BreakerOpen
 from platform_common.http.bulkhead import BulkheadFull
 from platform_common.observability.correlation import current
+from platform_common.observability.traceparent import (
+    HEADER as TRACE_HEADER,
+    child as child_trace,
+    current as current_trace,
+    encode as encode_trace,
+)
 from platform_common.problem import from_request
 
 from .settings import Settings, UpstreamConfig, is_public_path, pick_upstream
@@ -125,6 +131,11 @@ async def proxy(request: Request) -> Response:
     forward_headers: dict[str, str] = {
         k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP
     }
+    # Propagate the trace context as a fresh child span on the outbound call
+    # so the downstream service's spans link back to this request.
+    incoming_trace = current_trace()
+    if incoming_trace is not None:
+        forward_headers[TRACE_HEADER] = encode_trace(child_trace(incoming_trace))
     if decoded is not None:
         mesh = MeshIdentity(
             sub=decoded.sub,

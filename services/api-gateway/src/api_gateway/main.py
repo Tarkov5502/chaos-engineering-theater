@@ -14,17 +14,36 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from platform_common.auth.keyring import KeyRing
 from platform_common.http.rate_limit import RateLimiter, SlidingWindowLimiter
+from platform_common.http.request_log import RequestLogMiddleware
 from platform_common.http.security import SecurityConfig, SecurityHeadersMiddleware
 from platform_common.observability.correlation import CorrelationIdMiddleware
+from platform_common.observability.logging import configure as configure_logging
 from platform_common.observability.telemetry import mount as mount_metrics
+from platform_common.observability.traceparent import TraceparentMiddleware
+from platform_common.settings_strict import Invariant, enforce_production_invariants
 
 from .guards import GuardRegistry
 from .jwks_loader import JwksRefresher
 from .proxy import proxy
 from .settings import Settings
 
+configure_logging(service="api-gateway")
 logger = logging.getLogger("api_gateway")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def _production_invariants() -> list[Invariant]:
+    return [
+        Invariant(
+            name="redis_url",
+            why="api-gateway must use a real Redis in production (rate-limit fallback is per-replica only)",
+            check=lambda s: bool(getattr(s, "redis_url", "")) and "redis" in s.redis_url,
+        ),
+        Invariant(
+            name="jwks_url",
+            why="JWKS endpoint must be reachable — the gateway cannot verify tokens otherwise",
+            check=lambda s: bool(getattr(s, "jwks_url", "")) and s.jwks_url.startswith("http"),
+        ),
+    ]
 
 
 @dataclass
@@ -45,6 +64,7 @@ def _decode_mesh_secret(b64: str) -> bytes:
 
 
 async def _build_state(settings: Settings) -> AppState:
+    enforce_production_invariants(settings, extras=_production_invariants())
     ring = KeyRing(trust_window_sec=3600)
 
     redis_client: aioredis.Redis | None = None
@@ -136,8 +156,10 @@ def build_app(*, state: AppState | None = None) -> FastAPI:
         allow_headers=["*"],
         allow_credentials=False,
     )
-    app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(RequestLogMiddleware, service="api-gateway")
     app.add_middleware(SecurityHeadersMiddleware, config=SecurityConfig())
+    app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(TraceparentMiddleware)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
