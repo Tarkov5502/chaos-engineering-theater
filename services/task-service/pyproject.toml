@@ -24,7 +24,7 @@ dependencies = [
 dev = [
     "pytest>=8.3,<9",
     "pytest-asyncio>=0.24,<0.25",
-    "ruff>=0.6,<0.9",
+    "ruff>=0.15.13,<0.16",
 ]
 
 [tool.hatch.build.targets.wheel]
