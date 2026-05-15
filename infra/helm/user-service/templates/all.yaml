@@ -1,0 +1,20 @@
+{{- include "platform-service.deployment" . }}
+---
+{{- include "platform-service.service" . }}
+---
+{{- include "platform-service.serviceaccount" . }}
+---
+{{- include "platform-service.hpa" . }}
+---
+{{- include "platform-service.pdb" . }}
+---
+{{- include "platform-service.networkpolicy" . }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-service-config
+  labels:
+    {{- include "platform-service.labels" . | nindent 4 }}
+data:
+  {{- toYaml .Values.config | nindent 2 }}

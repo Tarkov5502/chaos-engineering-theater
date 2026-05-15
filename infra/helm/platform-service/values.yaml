@@ -1,0 +1,44 @@
+# Library charts don't render their own values, but Helm requires this file
+# to exist and lint passes against the keys consumer charts may use.
+platform:
+  environment: production
+  tier: backend
+replicaCount: 2
+nameOverride: ""
+serviceAccount:
+  annotations: {}
+service:
+  type: ClusterIP
+  port: 8080
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilization: 70
+  targetMemoryUtilization: 80
+pdb:
+  minAvailable: 1
+networkPolicy:
+  ingress: []
+  egress: []
+env: []
+envFrom: []
+extraLabels: {}
+extraVolumes: []
+extraVolumeMounts: []
+nodeSelector: {}
+tolerations: []
+imagePullSecrets: []
+terminationGracePeriodSeconds: 30
+automountServiceAccountToken: false
+configChecksum: ""

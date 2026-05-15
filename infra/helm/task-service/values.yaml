@@ -1,0 +1,78 @@
+platform:
+  environment: production
+  tier: backend
+
+replicaCount: 2
+
+image:
+  repository: acrplatformprod.azurecr.io/task-service
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 8002
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 12
+  targetCPUUtilization: 70
+
+env:
+  - name: TSK_POSTGRES_DSN
+    valueFrom:
+      secretKeyRef:
+        name: task-service-secrets
+        key: postgres_dsn
+  - name: TSK_PAYMENT_PROVIDER_URL
+    valueFrom:
+      configMapKeyRef:
+        name: task-service-config
+        key: payment_provider_url
+  - name: TSK_MESH_SECRET_B64
+    valueFrom:
+      secretKeyRef:
+        name: platform-mesh-secret
+        key: current
+
+config:
+  payment_provider_url: "https://api.stripe.com/v1/charges"
+
+networkPolicy:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: chaos-controller
+      ports:
+        - protocol: TCP
+          port: 8002
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
+        - protocol: TCP
+          port: 5432
+    # External payment provider — restricted to 443 only and only from this pod.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443

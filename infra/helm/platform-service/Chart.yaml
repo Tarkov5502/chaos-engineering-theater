@@ -1,0 +1,15 @@
+apiVersion: v2
+name: platform-service
+description: |
+  Helm library chart that provides shared templates for every microservice
+  in the platform: standard labels, probes, security contexts, and the
+  Prometheus annotations.
+
+  Services depend on this chart (type=library) and import its named
+  templates via `{{- include "platform-service.<name>" . }}` instead of
+  duplicating boilerplate per chart.
+type: library
+version: 0.1.0
+appVersion: "0.1.0"
+maintainers:
+  - name: Sam Elder

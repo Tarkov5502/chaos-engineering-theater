@@ -1,0 +1,64 @@
+platform:
+  environment: production
+  tier: backend
+
+replicaCount: 2
+
+image:
+  repository: acrplatformprod.azurecr.io/notification-service
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 8003
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: 400m
+    memory: 384Mi
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilization: 70
+
+# WebSocket connections live for a long time; we want longer grace so
+# clients can reconnect to a healthy pod before this one disappears.
+terminationGracePeriodSeconds: 60
+
+env:
+  - name: NTF_SERVICEBUS_CONNECTION
+    valueFrom:
+      secretKeyRef:
+        name: notification-service-secrets
+        key: servicebus_connection
+  - name: NTF_MESH_SECRET_B64
+    valueFrom:
+      secretKeyRef:
+        name: platform-mesh-secret
+        key: current
+
+networkPolicy:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+      ports:
+        - protocol: TCP
+          port: 8003
+  egress:
+    # Egress to Service Bus is over the AKS service endpoint (no peer pod).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443

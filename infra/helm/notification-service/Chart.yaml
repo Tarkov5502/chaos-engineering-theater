@@ -1,0 +1,10 @@
+apiVersion: v2
+name: notification-service
+description: Service Bus consumer with WebSocket fan-out to connected clients.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: platform-service
+    version: "0.1.0"
+    repository: "file://../platform-service"

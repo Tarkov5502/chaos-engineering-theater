@@ -1,0 +1,68 @@
+platform:
+  environment: production
+  tier: auth
+
+replicaCount: 2
+
+image:
+  repository: acrplatformprod.azurecr.io/user-service
+  tag: ""
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8001
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilization: 70
+  targetMemoryUtilization: 80
+
+env:
+  - name: USR_POSTGRES_DSN
+    valueFrom:
+      secretKeyRef:
+        name: user-service-secrets
+        key: postgres_dsn
+  - name: USR_KEYRING_KEYVAULT_URI
+    valueFrom:
+      configMapKeyRef:
+        name: user-service-config
+        key: keyvault_uri
+  - name: USR_MESH_SECRET_B64
+    valueFrom:
+      secretKeyRef:
+        name: platform-mesh-secret
+        key: current
+
+config:
+  keyvault_uri: "https://kv-platform-prod.vault.azure.net/"
+
+networkPolicy:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+      ports:
+        - protocol: TCP
+          port: 8001
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Egress to Key Vault is via the AKS-side AzureKeyVaultSecretsProvider —
+    # CSI volume, no pod-level network egress needed.

@@ -1,0 +1,88 @@
+# Prometheus Operator integration. The Helm chart for `kube-prometheus-stack`
+# is installed separately; these manifests tell it WHAT to scrape and which
+# alerts to fire.
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: platform-services
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: microservices-platform
+spec:
+  namespaceSelector:
+    matchNames: [platform]
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: microservices-platform
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: service
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: microservices-platform
+spec:
+  groups:
+    - name: platform.slos
+      interval: 30s
+      rules:
+        # ── Burn-rate alerts on the gateway 5xx ratio ─────────────────
+        # Multi-window SLO burn rate per Google SRE book ch. 6.
+        - alert: GatewayHighErrorRateFastBurn
+          expr: |
+            sum(rate(platform_http_requests_total{service="api-gateway",status_class="5xx"}[5m]))
+              /
+            sum(rate(platform_http_requests_total{service="api-gateway"}[5m]))
+            > 0.05
+          for: 2m
+          labels:
+            severity: critical
+            slo: availability
+          annotations:
+            summary: "api-gateway 5xx > 5% for 2 minutes"
+            runbook: "docs/runbooks/gateway-error-rate.md"
+
+        - alert: GatewayHighLatency
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (le, route) (
+                rate(platform_http_request_duration_seconds_bucket{service="api-gateway"}[5m])
+              )
+            ) > 1.0
+          for: 5m
+          labels:
+            severity: warning
+            slo: latency
+          annotations:
+            summary: "api-gateway p99 latency above 1s on {{ $labels.route }}"
+
+        - alert: PodCrashLoop
+          expr: |
+            rate(kube_pod_container_status_restarts_total{namespace="platform"}[15m]) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} restarted in the last 15m"
+
+        - alert: PaymentQueueDepthGrowing
+          expr: |
+            sum(payment_replay_queue_depth) > 50
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "task-service payment replay queue is over 50 items"
+            runbook: "docs/runbooks/payments-queue.md"

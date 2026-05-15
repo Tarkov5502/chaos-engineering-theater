@@ -1,0 +1,23 @@
+# cert-manager ClusterIssuer for Let's Encrypt DNS-01 (Azure DNS).
+# The platform's TLS certificate is issued and rotated automatically; the
+# chaos-theater scenario `cert_expiry` validates this path.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: platform-admin@example.com
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - dns01:
+          azureDNS:
+            subscriptionID: "${AZURE_SUBSCRIPTION_ID}"
+            resourceGroupName: "${AZURE_DNS_RG}"
+            hostedZoneName: "platform.example.com"
+            environment: AzurePublicCloud
+            # AAD Workload Identity binding configured in the AKS module.
+            managedIdentity:
+              clientID: "${CERT_MANAGER_MI_CLIENT_ID}"

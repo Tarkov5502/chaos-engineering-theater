@@ -1,0 +1,67 @@
+platform:
+  environment: production
+  tier: tooling
+
+replicaCount: 1   # the SSE stream is per-pod; running >1 means clients see split histories
+
+image:
+  repository: acrplatformprod.azurecr.io/chaos-controller
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 8004
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 1   # see replicaCount note above
+  targetCPUUtilization: 80
+
+pdb:
+  minAvailable: 0   # acceptable to lose this during voluntary disruption
+
+# chaos-controller needs its ServiceAccount token to call the K8s API in live mode.
+automountServiceAccountToken: true
+
+# The chaos-controller's "live" mode talks to the K8s API to act on real
+# pods. Sets up the RBAC binding via a separate manifest in K8s base.
+env:
+  - name: CHAOS_MODE
+    value: "mock"
+  - name: PROMETHEUS_URL
+    value: "http://prometheus.monitoring.svc.cluster.local:9090"
+
+networkPolicy:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+      ports:
+        - protocol: TCP
+          port: 8004
+  egress:
+    # Allow talking to every backend service so chaos actions can probe them.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: microservices-platform
+      ports:
+        - protocol: TCP
+    # Allow talking to the K8s API (in-cluster Service Account is configured
+    # via RBAC in K8s base).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: TCP
+          port: 443

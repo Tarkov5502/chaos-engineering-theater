@@ -1,0 +1,44 @@
+# Two-namespace layout:
+#   platform     — the four application services + chaos-controller
+#   monitoring   — Prometheus / Grafana / Loki / Alertmanager
+#   ingress-nginx — managed separately by the ingress chart but listed here
+#                   for the NetworkPolicy references downstream.
+#
+# Each namespace carries Pod Security Standards labels to enforce the
+# "restricted" profile at admission time — non-root, no host network, etc.
+# https://kubernetes.io/docs/concepts/security/pod-security-standards/
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    app.kubernetes.io/part-of: microservices-platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    app.kubernetes.io/part-of: microservices-platform
+---
+# Default NetworkPolicy in `platform` — deny everything; individual service
+# charts open the specific ingress/egress they need. Defense-in-depth: a
+# misconfigured chart can't accidentally accept traffic from the wrong place.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress

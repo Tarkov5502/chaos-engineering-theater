@@ -1,0 +1,11 @@
+{{- include "platform-service.deployment" . }}
+---
+{{- include "platform-service.service" . }}
+---
+{{- include "platform-service.serviceaccount" . }}
+---
+{{- include "platform-service.hpa" . }}
+---
+{{- include "platform-service.pdb" . }}
+---
+{{- include "platform-service.networkpolicy" . }}

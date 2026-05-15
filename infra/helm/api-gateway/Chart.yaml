@@ -1,0 +1,10 @@
+apiVersion: v2
+name: api-gateway
+description: Edge proxy — JWT verification, rate limit, circuit breakers, bulkhead per upstream.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: platform-service
+    version: "0.1.0"
+    repository: "file://../platform-service"

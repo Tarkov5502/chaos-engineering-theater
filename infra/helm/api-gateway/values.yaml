@@ -1,0 +1,92 @@
+platform:
+  environment: production
+  tier: edge
+
+replicaCount: 3
+
+image:
+  repository: acrplatformprod.azurecr.io/api-gateway
+  tag: ""  # overridden by CI per release
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8000
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+autoscaling:
+  minReplicas: 3
+  maxReplicas: 20
+  targetCPUUtilization: 65
+  targetMemoryUtilization: 75
+
+pdb:
+  minAvailable: 2
+
+# Where the gateway picks up its config. Non-secret values go in a ConfigMap
+# rendered alongside this chart; secrets come from Key Vault via the CSI driver.
+env:
+  - name: GW_REDIS_URL
+    valueFrom:
+      configMapKeyRef:
+        name: api-gateway-config
+        key: redis_url
+  - name: GW_JWKS_URL
+    valueFrom:
+      configMapKeyRef:
+        name: api-gateway-config
+        key: jwks_url
+  - name: GW_RATE_LIMIT_PER_MINUTE
+    valueFrom:
+      configMapKeyRef:
+        name: api-gateway-config
+        key: rate_limit_per_minute
+  - name: GW_MESH_SECRET_B64
+    valueFrom:
+      secretKeyRef:
+        name: platform-mesh-secret
+        key: current
+
+config:
+  redis_url: "redis://redis-master.platform.svc.cluster.local:6379/0"
+  jwks_url: "http://user-service.platform.svc.cluster.local:8001/.well-known/jwks.json"
+  rate_limit_per_minute: "600"
+
+networkPolicy:
+  ingress:
+    # From the ingress controller namespace only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: microservices-platform
+      ports:
+        - protocol: TCP
+          port: 8001  # user-service
+        - protocol: TCP
+          port: 8002  # task-service
+        - protocol: TCP
+          port: 8003  # notification-service
+        - protocol: TCP
+          port: 8004  # chaos-controller
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+      ports:
+        - protocol: TCP
+          port: 6379

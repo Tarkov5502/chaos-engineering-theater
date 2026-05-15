@@ -1,0 +1,39 @@
+# Single ingress fronting the gateway. TLS terminates at the ingress
+# controller (NGINX); the gateway speaks plain HTTP inside the cluster.
+#
+# cert-manager (deployed separately) issues the certificate via Let's Encrypt
+# DNS-01 challenge. The annotation `cert-manager.io/cluster-issuer` selects
+# which issuer mints the cert.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: platform-edge
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"  # SSE
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "Strict-Transport-Security: max-age=31536000; includeSubDomains";
+      more_set_headers "X-Content-Type-Options: nosniff";
+      more_set_headers "X-Frame-Options: DENY";
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - api.platform.example.com
+      secretName: platform-tls
+  rules:
+    - host: api.platform.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8000

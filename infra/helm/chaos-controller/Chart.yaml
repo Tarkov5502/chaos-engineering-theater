@@ -1,0 +1,10 @@
+apiVersion: v2
+name: chaos-controller
+description: Drives the Chaos Theater — triggers real failures and streams recovery to the browser.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: platform-service
+    version: "0.1.0"
+    repository: "file://../platform-service"
