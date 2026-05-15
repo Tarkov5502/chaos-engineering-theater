@@ -27,7 +27,7 @@ dev = [
     "pytest-cov>=5.0,<6",
     "fakeredis>=2.24,<3",
     "respx>=0.21,<0.23",
-    "ruff>=0.6,<0.9",
+    "ruff>=0.6,<0.16",
 ]
 
 [tool.hatch.build.targets.wheel]
