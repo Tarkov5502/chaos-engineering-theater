@@ -1,0 +1,78 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+
+# uv
+uv.lock.bak
+
+# Node (if anything frontend-side ever needs it)
+node_modules/
+.npm/
+.pnpm-store/
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Secrets / env
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+!**/test_keys/*.pem  # test fixtures may include synthetic keys
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Helm
+charts/*.tgz
+
+# Docker
+.docker/
+
+# Logs
+*.log
+logs/
+
+# Local dev DB volumes
+.postgres-data/
+.redis-data/
+
+# OneDrive cruft
+~$*
+desktop.ini
